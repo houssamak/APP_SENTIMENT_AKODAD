@@ -21,8 +21,14 @@ class Prediction(TypedDict):
 
 
 @lru_cache(maxsize=1)
-def charger_modele():
+def charger_modele(chemin: str | Path | None = None):
     """Charge une fois le modèle embarqué, ou l'artefact local en développement."""
+    if chemin is not None:
+        chemin_modele = Path(chemin)
+        if not chemin_modele.is_file():
+            raise FileNotFoundError(f"Modèle indiqué par MODEL_PATH introuvable : {chemin_modele}")
+        return joblib.load(chemin_modele)
+
     chemin_env = os.environ.get("SENTIMENT_MODELE")
     if chemin_env:
         chemin = Path(chemin_env)
