@@ -1,5 +1,6 @@
 """Tests hors ligne du RAG : vrai ChromaDB (dossier temporaire), vrai modèle d'embedding, faux LLM."""
 import json
+from types import SimpleNamespace
 
 import chromadb
 import pytest
@@ -160,6 +161,52 @@ def test_routes_api(retriever):
     assert c.post("/v1/rag/ask", json={"question": "ok"}).status_code == 422
     assert c.post("/v1/rag/ask", json={"question": "une question", "tp": "cinq"}).status_code == 422
     assert c.get("/v1/rag/stats").json()["chunks"] > 0
+
+
+def test_routes_rag_refusees_si_pipeline_absent():
+    from api.rag_router import router
+
+    app = FastAPI()
+    app.include_router(router)
+    with TestClient(app) as client:
+        assert client.get("/v1/rag/stats").status_code == 503
+        assert client.post("/v1/rag/ask", json={"question": "Comment installer Python ?"}).status_code == 503
+        assert client.post("/v1/rag/ingest").status_code == 503
+
+
+def test_application_rag_et_reingestion(retriever, monkeypatch):
+    from api import rag_main
+    from rag import ingest
+
+    pipeline = RagPipeline(llm=FakeLLM(), retriever=retriever)
+    monkeypatch.setattr(rag_main, "RagPipeline", lambda: pipeline)
+    bilan = {"TP.md": {"chunks": 1, "tronques": 0}}
+
+    def ingerer(*, col, emb):
+        assert col is retriever.col and emb is retriever.emb
+        return bilan
+
+    monkeypatch.setattr(ingest, "ingerer", ingerer)
+    with TestClient(rag_main.app) as client:
+        assert client.get("/health").json() == {"status": "ok", "rag": True}
+        response = client.post("/v1/rag/ingest")
+        assert response.status_code == 200
+        assert response.json() == {"fichiers": bilan, "total": retriever.col.count()}
+
+
+def test_activation_rag_dans_api_principale(retriever, monkeypatch):
+    from api import main
+    from rag import generate
+
+    pipeline = RagPipeline(llm=FakeLLM(), retriever=retriever)
+    monkeypatch.setenv("RAG_ACTIVE", "1")
+    monkeypatch.setattr(generate, "RagPipeline", lambda: pipeline)
+    monkeypatch.setattr(main, "load_model", lambda: SimpleNamespace(model_name="faux"))
+    with TestClient(main.app) as client:
+        assert client.get("/health").json()["model"] == "faux"
+        response = client.get("/v1/rag/stats")
+        assert response.status_code == 200
+        assert response.json()["chunks"] == retriever.col.count()
 
 
 # ---- confidentialité

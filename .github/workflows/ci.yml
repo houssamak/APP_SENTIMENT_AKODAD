@@ -13,7 +13,11 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "20" }
       - name: Install runtime dependencies
-        run: python -m venv .venv && . .venv/bin/activate && pip install pandas "scikit-learn==1.5.*" pytest "fastapi==0.115.*" "httpx==0.27.*" "uvicorn==0.30.*" "streamlit==1.39.*" "python-dotenv==1.*"
+        run: |
+          python -m venv .venv
+          . .venv/bin/activate
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r requirements-api.txt -r requirements-ui.txt -r requirements-rag.txt pytest
       - name: Train deterministic demo model
         run: . .venv/bin/activate && python src/make_demo.py && python src/train.py
       - name: Install quality tools
@@ -24,7 +28,13 @@ jobs:
         run: . .venv/bin/activate && ruff check .
       - name: Mypy
         run: . .venv/bin/activate && mypy api
+      - name: Download the RAG embedding model
+        env:
+          HF_HUB_DISABLE_TELEMETRY: "1"
+        run: .venv/bin/python -c "from rag.index import Embedder; Embedder()"
       - name: Python tests and API coverage
+        env:
+          HF_HUB_OFFLINE: "1"
         run: . .venv/bin/activate && pytest -q --cov=api --cov-report=term-missing --cov-fail-under=95
       - name: Web client tests
         run: node --test web/client.test.mjs
