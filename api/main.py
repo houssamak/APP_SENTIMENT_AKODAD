@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from api.model import load_model
+from api.rag_router import router as rag_router
 from api.schemas import ErrorResponse, HealthResponse, PredictRequest, PredictResponse
 from api.securite import charger_cles
 from api.v1 import router as v1_router
@@ -29,6 +30,12 @@ async def lifespan(app: FastAPI):
     logger.info("Démarrage de l'API avec %d clé(s) d'API", len(app.state.api_keys))
     app.state.classifier = load_model()
     logger.info("Modèle chargé avec succès : %s", app.state.classifier.model_name)
+    app.state.rag = None
+    if os.getenv("RAG_ACTIVE", "0").strip() == "1":
+        from rag.generate import RagPipeline
+
+        app.state.rag = RagPipeline()
+        logger.info("Pipeline RAG chargé avec succès")
     yield
     logger.info("Arrêt de l'API")
 
@@ -106,6 +113,7 @@ async def erreur_http(request: Request, exc: StarletteHTTPException) -> JSONResp
 
 
 app.include_router(v1_router)
+app.include_router(rag_router)
 
 
 @app.get("/", summary="Accueil")
