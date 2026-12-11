@@ -21,3 +21,6 @@ docs/
 etapes/
 docker-compose*.yml
 Dockerfile*
+!data/
+!data/corpus/
+!data/corpus/**

@@ -1,19 +1,72 @@
 name: sentiment-app
 
 services:
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama-data:/root/.ollama
+    restart: unless-stopped
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      start_period: 15s
+      retries: 30
+
+  ollama-init:
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["ollama pull ${LLM_MODEL:-qwen2.5:3b}"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+    networks: [backend]
+    restart: "no"
+
+  rag-init:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: sentiment-api:tp7
+    env_file: .env
+    environment:
+      CHROMA_DIR: /data/chroma
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - rag-index:/data/chroma
+    command: ["python", "-m", "rag.ingest", "--vider"]
+    restart: "no"
+    networks: [backend]
+
   api:
     build:
       context: .
       dockerfile: Dockerfile
-    image: sentiment-api:tp6
+    image: sentiment-api:tp7
     env_file: .env
     environment:
       MODEL_PATH: /models/sentiment.joblib
+      RAG_ACTIVE: "1"
+      LLM_BASE_URL: http://ollama:11434/v1
+      LLM_API_KEY: ollama
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:3b}
+      CHROMA_DIR: /data/chroma
+      RAG_SEUIL: ${RAG_SEUIL:-0.55}
+      HF_HUB_OFFLINE: "1"
       UVICORN_LOG_LEVEL: ${UVICORN_LOG_LEVEL:-info}
     ports:
       - "${API_PORT:-8000}:8000"
     volumes:
       - ./models:/models:ro
+      - rag-index:/data/chroma
+    depends_on:
+      ollama-init:
+        condition: service_completed_successfully
+      rag-init:
+        condition: service_completed_successfully
     restart: unless-stopped
     networks: [backend]
     healthcheck:
@@ -57,3 +110,5 @@ networks:
 
 volumes:
   mlflow-data:
+  ollama-data:
+  rag-index:

@@ -11,6 +11,16 @@ WORKDIR /build
 COPY requirements-api.txt .
 RUN pip install -r requirements-api.txt
 
+# PyTorch CPU pour le moteur d'embeddings du RAG.
+RUN pip install --index-url https://download.pytorch.org/whl/cpu torch
+COPY requirements-rag.txt .
+RUN pip install -r requirements-rag.txt
+RUN pip check
+
+ENV HF_HOME=/opt/huggingface \
+    HF_HUB_DISABLE_TELEMETRY=1
+RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('ibm-granite/granite-embedding-107m-multilingual').float()"
+
 COPY pyproject.toml README-PAQUET.md ./
 COPY src/sentiment_app ./src/sentiment_app
 RUN pip install --no-deps .
@@ -20,13 +30,22 @@ FROM python:3.12-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH" \
-    MODEL_PATH=/models/sentiment.joblib
+    MODEL_PATH=/models/sentiment.joblib \
+    HF_HOME=/opt/huggingface \
+    HF_HUB_OFFLINE=1 \
+    HF_HUB_DISABLE_TELEMETRY=1
 
-RUN useradd --create-home --uid 10001 appuser
+RUN useradd --create-home --uid 10001 appuser \
+    && mkdir -p /data/chroma \
+    && chown -R appuser:appuser /data
 WORKDIR /app
 
 COPY --from=builder /opt/venv /opt/venv
+COPY --from=builder --chown=appuser:appuser /opt/huggingface /opt/huggingface
 COPY api ./api
+COPY llm ./llm
+COPY rag ./rag
+COPY data/corpus ./data/corpus
 
 USER appuser
 EXPOSE 8000
