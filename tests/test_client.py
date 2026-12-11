@@ -10,12 +10,15 @@ MODELE = Path(__file__).resolve().parents[1] / "models" / "sentiment.joblib"
 pytestmark = pytest.mark.skipif(not MODELE.exists(), reason="modèle non produit : python src/train.py")
 
 
-@pytest.fixture(scope="module")
-def session():
+@pytest.fixture
+def session(monkeypatch):
     from fastapi.testclient import TestClient
 
     from api.main import app
 
+    cle_client = "test-client-key-not-a-secret"
+    monkeypatch.setenv("API_KEYS", f"{cle_client}:client")
+    monkeypatch.setattr(client, "API_KEY", cle_client)
     with TestClient(app) as c:  # un client httpx branché directement sur l'API
         yield c
 
@@ -61,4 +64,7 @@ def test_api_injoignable():
 def test_lot_et_resume(session):
     reponses = client.predire_lot(session, ["Livraison rapide, produit conforme, très satisfait",
                                             "Produit cassé et service injoignable, à fuir", "   "])
+    assert [r.label if r.ok else r.message for r in reponses] == [
+        "POSITIVE", "NEGATIVE", client.REFUS
+    ]
     assert client.resumer(reponses) == {"NEGATIVE": 1, "POSITIVE": 1, "REFUS OU ERREUR": 1}

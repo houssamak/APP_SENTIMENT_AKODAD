@@ -17,7 +17,7 @@ jobs:
           python -m venv .venv
           . .venv/bin/activate
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install -r requirements-api.txt -r requirements-ui.txt -r requirements-rag.txt pytest
+          python -m pip install -r requirements-api.txt -r requirements-ui.txt -r requirements-rag.txt "pytest==8.3.*"
       - name: Train deterministic demo model
         run: . .venv/bin/activate && python src/make_demo.py && python src/train.py
       - name: Install quality tools
