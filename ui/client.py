@@ -4,7 +4,7 @@ La configuration vient de .env ou de l'environnement : API_URL et API_KEY.
 """
 import os
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import httpx
 from dotenv import load_dotenv
@@ -22,6 +22,7 @@ INJOIGNABLE = "API injoignable : lancez d'abord uvicorn api.main:app"
 REFUS = "Texte refusé : vide, fait d'espaces, ou de plus de 2000 caractères."
 SANS_MODELE = "Modèle non chargé : python src/train.py, puis relancer l'API."
 CLE = "Clé d'API absente ou refusée : configurez API_KEY dans .env."
+QUESTION_INVALIDE = "Saisis une question de 3 à 500 caractères."
 
 
 @dataclass
@@ -32,6 +33,21 @@ class Reponse:
     label: str | None = None
     score: float | None = None
     message: str = ""
+
+
+@dataclass
+class CitationRag:
+    source: str
+    section: str
+    extrait: str
+
+
+@dataclass
+class ReponseRag:
+    ok: bool
+    message: str
+    hors_corpus: bool = False
+    citations: list[CitationRag] = field(default_factory=list)
 
 
 def creer_session() -> httpx.Client:
@@ -85,6 +101,33 @@ def predire(session: httpx.Client, texte: str) -> Reponse:
 
 def predire_lot(session: httpx.Client, textes: list[str]) -> list[Reponse]:
     return [predire(session, texte) for texte in textes]
+
+
+def interroger_cours(session: httpx.Client, question: str) -> ReponseRag:
+    question = question.strip()
+    if not 3 <= len(question) <= 500:
+        return ReponseRag(False, QUESTION_INVALIDE)
+
+    try:
+        retour = session.post("/v1/rag/ask", json={"question": question}, timeout=120)
+    except httpx.TimeoutException:
+        return ReponseRag(False, "Le RAG a mis trop de temps à répondre. Réessaie dans un instant.")
+    except httpx.TransportError:
+        return ReponseRag(False, INJOIGNABLE)
+
+    if retour.status_code in (404, 503):
+        return ReponseRag(False, "Le RAG est indisponible. Vérifie que l’API TP7 est démarrée.")
+    if retour.status_code == 422:
+        return ReponseRag(False, QUESTION_INVALIDE)
+    if retour.status_code != 200:
+        return ReponseRag(False, f"Erreur du RAG ({retour.status_code}).")
+
+    try:
+        reponse = retour.json()["answer"]
+        citations = [CitationRag(**citation) for citation in reponse["citations"]]
+        return ReponseRag(True, reponse["reponse"], reponse["hors_corpus"], citations)
+    except (ValueError, KeyError, TypeError):
+        return ReponseRag(False, "L’API a renvoyé une réponse RAG illisible.")
 
 
 def resumer(reponses: list[Reponse]) -> dict[str, int]:

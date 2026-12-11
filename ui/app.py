@@ -1,4 +1,4 @@
-"""Interface Streamlit (TP5) : elle appelle l'API, jamais le modèle.
+"""Interface Streamlit pour analyser les avis et interroger le cours.
 
 Lancer, API déjà démarrée dans un autre terminal : streamlit run ui/app.py
 """
@@ -23,7 +23,9 @@ if etat.ok:
 else:
     st.error(etat.message)
 
-onglet_avis, onglet_lot = st.tabs(["Un avis", "Un fichier d'avis"])
+onglet_avis, onglet_lot, onglet_cours = st.tabs(
+    ["Un avis", "Un fichier d'avis", "Questions sur le cours"]
+)
 
 with onglet_avis:
     texte = st.text_area("Avis client")
@@ -70,3 +72,27 @@ with onglet_lot:
                     "Télécharger les résultats", avis.to_csv(index=False),
                     file_name="resultats.csv", mime="text/csv"
                 )
+
+
+with onglet_cours:
+    with st.form("questions_cours"):
+        question = st.text_area(
+            "Ta question sur le cours",
+            placeholder="Quelle est la taille maximale d'un chunk dans le cours ?",
+            max_chars=500,
+        )
+        question_posee = st.form_submit_button("Poser la question")
+
+    if question_posee:
+        with st.spinner("Recherche dans le cours…"):
+            resultat = client.interroger_cours(session, question)
+        if not resultat.ok:
+            st.error(resultat.message)
+        elif resultat.hors_corpus:
+            st.info(resultat.message)
+        else:
+            st.markdown(resultat.message)
+            st.subheader("Citations")
+            for citation in resultat.citations:
+                st.caption(" · ".join(partie for partie in (citation.source, citation.section) if partie))
+                st.text(citation.extrait)
